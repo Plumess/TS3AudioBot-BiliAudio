@@ -102,6 +102,10 @@ docker compose -f docker-compose.yml -f ./docker-compose.bili.yml up -d
 
 粘贴的文字中只要含有可识别的 B 站链接，也可以直接交给播放命令。`!bili play` 遇到列表链接时会按顺序播放；`!bili mode` 只影响尚未播放的条目。
 
+### 和 MusicSeek 配合
+
+BiliAudio 将原视频链接记录在播放资源的 `BiliAudio.SourceUrl` 元数据中，保留分 P 参数；播放收藏夹或合集时记录当前条目，而不是整个列表。MusicSeek 的「上一首」可以据此重新解析视频，不用重试过期的音频中转地址。BiliAudio 本身不依赖 MusicSeek，也不改变播放命令或队列行为。
+
 ## 开发与验证
 
 先把**与目标机器人版本一致**的 `TS3AudioBot.dll`、`TSLib.dll` 和 `NLog.dll` 放入 `src/lib/`。使用 .NET Core 3.1 SDK 构建：

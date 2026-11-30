@@ -125,10 +125,14 @@ namespace BiliAudio
         {
             var audio = await BiliExtractor.Resolve(url);
             var localUrl = relay.Publish(audio.Url, audio.Headers);
-            var resource = new AudioResource(localUrl, audio.Title, "media");
+            var resource = CreateResource(localUrl, audio.Title, url);
             await playManager.Play(invoker, new MediaPlayResource(localUrl, resource, null, false));
             return $"正在播放：{audio.Title}";
         }
+
+        // 播放仍走中转地址；历史回退用原视频链接重新解析，避免重用过期地址。
+        internal static AudioResource CreateResource(string localUrl, string title, string videoUrl)
+            => new AudioResource(localUrl, title, "media").Add("BiliAudio.SourceUrl", videoUrl);
 
         private async Task<bool> PlayNext(InvokerData invoker, bool enqueue)
         {
@@ -152,7 +156,7 @@ namespace BiliAudio
                     lock (stateLock) { if (queue != current) return false; }
                     var localUrl = relay.Publish(audio.Url, audio.Headers);
                     lock (stateLock) current!.CurrentUrl = localUrl;
-                    var resource = new AudioResource(localUrl, audio.Title, "media");
+                    var resource = CreateResource(localUrl, audio.Title, url);
                     if (enqueue)
                         await playManager.Enqueue(invoker, resource);
                     else

@@ -17,6 +17,7 @@ internal static class Program
         {
             TestAssemblyCompatibility();
             TestQueueAndLinks();
+            TestSourceMetadata();
             await TestRelayCancellation();
             Console.WriteLine("BiliAudio C# tests passed");
             return 0;
@@ -69,6 +70,23 @@ internal static class Program
         Check(BiliExtractor.ErrorMessage("{\"error\":\"yt-dlp 未安装或不可执行\"}") == "yt-dlp 未安装或不可执行",
               "应显示解析服务的明确错误");
         Check(BiliExtractor.ErrorMessage("[]") == "[]", "非对象错误结果不应再次抛错");
+    }
+
+    private static void TestSourceMetadata()
+    {
+        const string part = "https://www.bilibili.com/video/BV1LVbu64Ewi?p=2";
+        const string relayUrl = "http://127.0.0.1:18943/test/audio";
+        var video = BiliAudioPlugin.CreateResource(relayUrl, "Test video", BiliLink.ParseVideo("标题 " + part));
+        Check(video.ResourceId == relayUrl, "原视频链接不能替换播放中转地址");
+        Check(video.Get("BiliAudio.SourceUrl") == part, "原视频链接必须保留分 P 参数");
+
+        const string episode = "https://www.bilibili.com/video/BV1bK411W797";
+        var queue = new BiliQueue(new BiliList
+        {
+            Entries = new List<BiliListEntry> { new BiliListEntry { Url = episode } }
+        }, false);
+        var item = BiliAudioPlugin.CreateResource(relayUrl, "Test episode", queue.TakeNext()!);
+        Check(item.Get("BiliAudio.SourceUrl") == episode, "列表播放应保存当前条目链接");
     }
 
     private static async Task TestRelayCancellation()
