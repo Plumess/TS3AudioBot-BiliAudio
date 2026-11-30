@@ -47,13 +47,24 @@ internal static class Program
             Entries = new List<BiliListEntry>
             {
                 new BiliListEntry { Url = "first" },
-                new BiliListEntry { Url = "second" },
+                new BiliListEntry { Url = "second", Title = "Second song" },
                 new BiliListEntry { Url = "third" }
             }
         };
         var queue = new BiliQueue(list, false);
         Check(queue.TakeNext() == "first", "列表应从第一条开始");
+        using (var snapshot = System.Text.Json.JsonDocument.Parse(queue.Describe()))
+        {
+            var state = snapshot.RootElement;
+            var titles = state.GetProperty("titles");
+            Check(state.GetProperty("mode").GetString() == "seq" &&
+                state.GetProperty("remaining").GetInt32() == 2 && titles.GetArrayLength() == 2 &&
+                titles[0].GetString() == "Second song" && titles[1].GetString() == "third",
+                "待播预览应返回剩余条目的标题，缺标题时使用链接");
+        }
         queue.SetRandom(true);
+        using (var snapshot = System.Text.Json.JsonDocument.Parse(queue.Describe()))
+            Check(snapshot.RootElement.GetProperty("mode").GetString() == "random", "待播预览应反映随机模式");
         queue.SetRandom(false);
         Check(queue.TakeNext() == "second" && queue.TakeNext() == "third" && queue.TakeNext() == null,
               "切回顺序模式不应重播或漏播");
@@ -76,9 +87,11 @@ internal static class Program
     {
         const string part = "https://www.bilibili.com/video/BV1LVbu64Ewi?p=2";
         const string relayUrl = "http://127.0.0.1:18943/test/audio";
-        var video = BiliAudioPlugin.CreateResource(relayUrl, "Test video", BiliLink.ParseVideo("标题 " + part));
+        const string cover = "https://i0.hdslb.com/bfs/archive/cover.jpg";
+        var video = BiliAudioPlugin.CreateResource(relayUrl, "Test video", BiliLink.ParseVideo("标题 " + part), cover);
         Check(video.ResourceId == relayUrl, "原视频链接不能替换播放中转地址");
         Check(video.Get("BiliAudio.SourceUrl") == part, "原视频链接必须保留分 P 参数");
+        Check(video.Get("BiliAudio.Thumbnail") == cover, "封面应作为可选资源元数据传递");
 
         const string episode = "https://www.bilibili.com/video/BV1bK411W797";
         var queue = new BiliQueue(new BiliList

@@ -88,8 +88,15 @@ docker compose -f docker-compose.yml -f ./docker-compose.bili.yml up -d
 | `!bili list <列表或多P视频链接>` | 顺序播放整个列表 |
 | `!bili shuffle <列表或多P视频链接>` | 随机播放列表 |
 | `!bili mode seq` / `!bili mode random` | 调整当前列表剩余条目的播放顺序 |
+| `!bili queue` | 只读查看当前模式、待播总数和最多三条标题，供 MusicSeek 等客户端使用 |
 | `!bili next` | 播放当前列表的下一条 |
 | `!bili clear` | 清空待播列表，当前音频继续播放 |
+
+### MusicPanel 集成
+
+从 `v0.2.0` 起，`!bili queue` 提供当前模式、剩余条数和最多三条待播。正在播放的条目会提供原视频链接（保留分 P），以及 yt-dlp 有返回时的公开视频封面。读取这些信息不触发额外的视频解析；缺封面不影响播放。
+
+升级时，请同时更新 `BiliAudio.dll` 和解析服务脚本。自动安装器可原样重复运行；更新完成后先卸载已加载的旧 DLL，再重新加载。
 
 例如：
 

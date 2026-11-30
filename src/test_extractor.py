@@ -69,6 +69,23 @@ class ExtractorListTests(unittest.TestCase):
             handler.do_GET()
         self.assertEqual(replies[1], (200, {"ok": True}))
 
+    def test_resolve_only_forwards_public_cover(self):
+        for cover, expected in (
+            ("//i0.hdslb.com/bfs/archive/cover.jpg", "https://i0.hdslb.com/bfs/archive/cover.jpg"),
+            ("https://i0.hdslb.com.example.org/cover.jpg", None),
+            ("https://user@i0.hdslb.com/cover.jpg", None),
+            (None, None),
+        ):
+            with self.subTest(cover=cover):
+                handler, replies = self.handler("/resolve", "https://www.bilibili.com/video/BV1iy411i7ab")
+                metadata = {"url": "https://example.org/audio", "thumbnail": cover}
+                result = type("Result", (), {"returncode": 0, "stdout": json.dumps(metadata), "stderr": ""})()
+                with patch.object(extractor.subprocess, "run", return_value=result) as run:
+                    handler.do_POST()
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(replies[0][0], 200)
+                self.assertEqual(replies[0][1]["thumbnail"], expected)
+
     def test_missing_yt_dlp_returns_error_for_video_and_list(self):
         requests = (
             ("/resolve", "https://www.bilibili.com/video/BV1iy411i7ab"),

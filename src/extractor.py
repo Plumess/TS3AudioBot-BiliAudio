@@ -63,6 +63,21 @@ def valid_list(url):
         path.startswith(("/list/", "/medialist/detail/ml", "/medialist/play/", "/video/")))
 
 
+def cover_url(value):
+    if not isinstance(value, str) or not 0 < len(value) <= 360 or any(ord(c) <= 32 for c in value):
+        return None
+    url = "https:" + value if value.startswith("//") else value
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or not (parsed.hostname or "").endswith(".hdslb.com")
+                or parsed.username is not None or parsed.port is not None or parsed.fragment
+                or not parsed.path.startswith("/") or "\\" in url):
+            return None
+    except ValueError:
+        return None
+    return parsed._replace(scheme="https").geturl()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, _format, *_args):
         pass
@@ -117,7 +132,8 @@ class Handler(BaseHTTPRequestHandler):
                 key: value for key, value in info.get("http_headers", {}).items()
                 if key.lower() in ("user-agent", "referer") and isinstance(value, str)
             }
-            self.reply(200, {"url": audio_url, "title": info.get("title") or "Bilibili video", "http_headers": headers})
+            self.reply(200, {"url": audio_url, "title": info.get("title") or "Bilibili video",
+                             "thumbnail": cover_url(info.get("thumbnail")), "http_headers": headers})
         except subprocess.TimeoutExpired:
             self.reply(504, {"error": "video extraction timed out"})
         except ExtractorUnavailable:

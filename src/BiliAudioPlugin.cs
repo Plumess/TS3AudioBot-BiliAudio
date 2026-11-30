@@ -89,6 +89,13 @@ namespace BiliAudio
             finally { queueGate.Release(); }
         }
 
+        [Command("bili queue")]
+        public string Queue()
+        {
+            lock (stateLock)
+                return queue?.Describe() ?? "{}";
+        }
+
         [Command("bili clear")]
         public string Clear()
         {
@@ -125,14 +132,19 @@ namespace BiliAudio
         {
             var audio = await BiliExtractor.Resolve(url);
             var localUrl = relay.Publish(audio.Url, audio.Headers);
-            var resource = CreateResource(localUrl, audio.Title, url);
+            var resource = CreateResource(localUrl, audio.Title, url, audio.Thumbnail);
             await playManager.Play(invoker, new MediaPlayResource(localUrl, resource, null, false));
             return $"正在播放：{audio.Title}";
         }
 
         // 播放仍走中转地址；历史回退用原视频链接重新解析，避免重用过期地址。
-        internal static AudioResource CreateResource(string localUrl, string title, string videoUrl)
-            => new AudioResource(localUrl, title, "media").Add("BiliAudio.SourceUrl", videoUrl);
+        internal static AudioResource CreateResource(string localUrl, string title, string videoUrl, string? thumbnail = null)
+        {
+            var resource = new AudioResource(localUrl, title, "media").Add("BiliAudio.SourceUrl", videoUrl);
+            if (!string.IsNullOrEmpty(thumbnail))
+                resource.Add("BiliAudio.Thumbnail", thumbnail);
+            return resource;
+        }
 
         private async Task<bool> PlayNext(InvokerData invoker, bool enqueue)
         {
@@ -156,7 +168,7 @@ namespace BiliAudio
                     lock (stateLock) { if (queue != current) return false; }
                     var localUrl = relay.Publish(audio.Url, audio.Headers);
                     lock (stateLock) current!.CurrentUrl = localUrl;
-                    var resource = CreateResource(localUrl, audio.Title, url);
+                    var resource = CreateResource(localUrl, audio.Title, url, audio.Thumbnail);
                     if (enqueue)
                         await playManager.Enqueue(invoker, resource);
                     else
@@ -210,25 +222,40 @@ namespace BiliAudio
 
     internal sealed class BiliQueue
     {
-        private readonly List<(int Index, string Url)> entries = new List<(int, string)>();
+        private readonly List<(int Index, BiliListEntry Entry)> entries = new List<(int, BiliListEntry)>();
         private readonly Random random = new Random();
         private int position;
+        private bool shuffled;
         public string CurrentUrl { get; set; } = "";
 
         public BiliQueue(BiliList list, bool shuffle)
         {
-            for (var i = 0; i < list.Entries.Count; i++) entries.Add((i, list.Entries[i].Url));
+            for (var i = 0; i < list.Entries.Count; i++) entries.Add((i, list.Entries[i]));
             if (shuffle) SetRandom(true);
         }
 
-        public string? TakeNext() => position < entries.Count ? entries[position++].Url : null;
+        public string? TakeNext() => position < entries.Count ? entries[position++].Entry.Url : null;
+
+        public string Describe()
+        {
+            int remaining = entries.Count - position;
+            var titles = new string[Math.Min(remaining, 3)];
+            for (var i = 0; i < titles.Length; i++)
+            {
+                var entry = entries[position + i].Entry;
+                var title = string.IsNullOrWhiteSpace(entry.Title) ? entry.Url : entry.Title;
+                titles[i] = title.Length > 96 ? title.Substring(0, 96) : title;
+            }
+            return JsonSerializer.Serialize(new { mode = shuffled ? "random" : "seq", titles, remaining });
+        }
 
         public void SetRandom(bool shuffle)
         {
+            shuffled = shuffle;
             if (!shuffle)
             {
                 // 关闭随机模式时，只恢复待播条目的原始顺序，不重播已播条目。
-                entries.Sort(position, entries.Count - position, Comparer<(int Index, string Url)>.Create((a, b) => a.Index.CompareTo(b.Index)));
+                entries.Sort(position, entries.Count - position, Comparer<(int Index, BiliListEntry Entry)>.Create((a, b) => a.Index.CompareTo(b.Index)));
                 return;
             }
             for (var i = entries.Count - 1; i > position; i--)
@@ -302,12 +329,14 @@ namespace BiliAudio
     internal sealed class BiliListEntry
     {
         public string Url { get; set; } = "";
+        public string Title { get; set; } = "";
     }
 
     internal sealed class AudioSource
     {
         public string Url { get; set; } = "";
         public string Title { get; set; } = "";
+        public string? Thumbnail { get; set; }
         public System.Collections.Generic.Dictionary<string, string> Headers { get; set; } = new System.Collections.Generic.Dictionary<string, string>();
     }
 
@@ -388,6 +417,8 @@ namespace BiliAudio
                 throw new InvalidOperationException("音频流地址无效");
 
             var source = new AudioSource { Url = url, Title = root.GetProperty("title").GetString() ?? "Bilibili 视频" };
+            if (root.TryGetProperty("thumbnail", out var thumbnail) && thumbnail.ValueKind == JsonValueKind.String)
+                source.Thumbnail = thumbnail.GetString();
             if (root.TryGetProperty("http_headers", out var headers) && headers.ValueKind == JsonValueKind.Object)
             {
                 foreach (var header in headers.EnumerateObject())
